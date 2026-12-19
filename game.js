@@ -7,6 +7,23 @@ const pick = a => a[Math.random() * a.length | 0];
 const D = id => DRUGS.find(d => d.id === id);
 let S = {};
 
+/* ---------- sound (Web Audio, no files needed) ---------- */
+let AC;
+const ctx = () => AC || (AC = new (window.AudioContext || window.webkitAudioContext)());
+function beep() {
+  try { const c = ctx(), t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(880, t); o.frequency.setValueAtTime(1320, t + .06);
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.18, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + .16);
+    o.connect(g).connect(c.destination); o.start(t); o.stop(t + .18); } catch (e) {}
+}
+function paper() {
+  try { const c = ctx(), t = c.currentTime, n = Math.floor(c.sampleRate * .14), buf = c.createBuffer(1, n, c.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) { const x = i / n; d[i] = (Math.random() * 2 - 1) * Math.pow(1 - x, 2.2) * (x < .06 ? x / .06 : 1) * (Math.random() < .08 ? 1.6 : 1); }
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = buf; f.type = 'bandpass'; f.frequency.value = 3200; f.Q.value = .7; g.gain.value = .35;
+    s.connect(f).connect(g).connect(c.destination); s.start(t); } catch (e) {}
+}
+
 /* ---------- cartoon art ---------- */
 const doctorArt = `<svg viewBox="0 0 120 170" aria-label="Doctor">
 <path d="M18 168V110q0-26 26-30h32q26 4 26 30v58z" fill="#fff" stroke="${INK}" stroke-width="4"/>
@@ -42,19 +59,20 @@ const bugArt = b => {
 
 /* ---------- helpers ---------- */
 const card = (id, i, cls = '') => { const d = D(id); return `<button class="card ${cls}" data-act="card" data-i="${i}"><div class="art">${drugArt(d)}</div><b>${d.name}</b><span class="rt ${d.route}">${d.route === 'IV' ? 'IV' : 'Oral'}</span></button>`; };
-const bar = () => `<div class="bar"><span>Round ${S.round}/${CONFIG.rounds}</span><span>Hand: ${S.hand.length}</span></div>`;
+const bar = () => `<div class="bar"><span>Round ${S.round}/${CONFIG.rounds}</span><span>Points: ${S.pts}</span><span>Hand: ${S.hand.length}</span></div>`;
 
 /* ---------- screens ---------- */
 function menu() {
   app.innerHTML = `<div class="center menu"><div class="hero"><div class="doc">${doctorArt}</div><div class="deco">${bugArt(BUGS.find(b => b.id === 'mrsa-bacteraemia') || BUGS[0])}</div></div>
   <h1>Broad Spectrum</h1><p class="sub">Right drug. Right bug. Right route.</p>
-  <button class="btn" data-act="start">Start</button></div>`;
+  <button class="btn" data-act="start">Start</button>
+  <p class="disc">For educational purposes only. Designed using Claude AI.</p></div>`;
 }
 
 function draft() {
   const broad = DRUGS.filter(d => d.broad).length >= CONFIG.minBroadInOffer;
   let o; do { o = sh(DRUGS).slice(0, CONFIG.offered).map(d => d.id); } while (broad && o.filter(id => D(id).broad).length < CONFIG.minBroadInOffer);
-  S = { offer: o, sel: new Set(), round: 0, hand: [], used: [] };
+  S = { offer: o, sel: new Set(), round: 0, hand: [], used: [], pts: 0 };
   drawDraft();
 }
 function drawDraft() {
@@ -66,7 +84,7 @@ function drawDraft() {
 
 function nextRound() {
   S.round++; S.sel = new Set();
-  if (!S.hand.length) return end(false, 'You ran out of antibiotic cards.');
+  if (!S.hand.length) return end(true, 'You ran out of antibiotic cards.');
   const pool = BUGS.filter(b => b.tier === S.round && !S.used.includes(b.id));
   const any = BUGS.filter(b => !S.used.includes(b.id));
   S.bug = pick(pool.length ? pool : any.sort((a, b) => Math.abs(a.tier - S.round) - Math.abs(b.tier - S.round)).slice(0, 3));
@@ -85,28 +103,30 @@ function drawRound() {
 function prescribe() {
   const i = [...S.sel][0], id = S.hand.splice(i, 1)[0], d = D(id), r = S.bug.works[id];
   let bonus = null, head, cls, txt;
-  if (!r) { head = 'Treatment failure'; cls = 'bad'; txt = `${d.name} (${d.route}) has no reliable activity against this isolate.`; }
-  else if (r === 'ok') { head = 'Effective, route not ideal'; cls = 'meh'; txt = `${d.name} (${d.route}) works, but a better route exists for this infection.`; }
-  else { head = 'Ideal choice'; cls = 'good'; bonus = pick(DRUGS).id; S.hand.push(bonus); txt = `${d.name} (${d.route}) is effective by the right route.`; }
-  S.lost = !r;
+  if (!r) { head = 'Treatment failure: 0 points'; cls = 'bad'; txt = `${d.name} (${d.route}) has no reliable activity against this isolate.`; }
+  else if (r === 'ok') { head = 'Effective, route not ideal: 1 point'; cls = 'meh'; S.pts += 1; txt = `${d.name} (${d.route}) works, but a better route exists for this infection.`; }
+  else { head = 'Ideal choice: 2 points'; cls = 'good'; S.pts += 2; bonus = pick(DRUGS).id; S.hand.push(bonus); txt = `${d.name} (${d.route}) is effective by the right route.`; }
   app.innerHTML = `<div class="wrap result ${cls}">${bar()}
   <div class="arena"><div class="doc">${doctorArt}</div><div class="dish">${bugArt(S.bug)}</div></div>
   <h2>${head}</h2><p>${txt}${S.bug.note ? ' ' + S.bug.note : ''}</p>
   ${bonus ? `<p>Bonus card earned:</p><div class="cards one">${card(bonus, 0)}</div>` : ''}
-  <button class="btn" data-act="next">${S.lost ? 'Continue' : S.round === CONFIG.rounds ? 'Finish' : 'Next round'}</button></div>`;
+  <button class="btn" data-act="next">${S.round === CONFIG.rounds ? 'Finish' : 'Next round'}</button></div>`;
 }
 
-function end(win, why) {
-  app.innerHTML = `<div class="center ${win ? 'win' : 'lose'}"><div class="doc big">${doctorArt}</div>
-  <h1>${win ? 'Course complete' : 'Game over'}</h1>
-  <p class="sub">${win ? `All ${CONFIG.rounds} infections cleared.` : (why || `Treatment failed in round ${S.round}.`)}</p>
-  <button class="btn" data-act="start">${win ? 'Play again' : 'Try again'}</button></div>`;
+function end(early, why) {
+  const rank = RANKS.filter(r => S.pts >= r.min).pop().title, max = CONFIG.rounds * 2;
+  app.innerHTML = `<div class="center win"><div class="doc big">${doctorArt}</div>
+  <h1>${early ? 'Game over' : 'Course complete'}</h1>
+  <p class="sub">${early ? why : `All ${CONFIG.rounds} infections treated.`}</p>
+  <p class="score">${S.pts} / ${max} points</p><p class="rank">${rank}</p>
+  <button class="btn" data-act="start">Play again</button></div>`;
 }
 
 /* ---------- input ---------- */
 app.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el || el.disabled) return;
   const a = el.dataset.act, i = +el.dataset.i;
+  a === 'card' ? paper() : beep();
   if (a === 'start') draft();
   else if (a === 'card') {
     if (S.round === 0) { S.sel.has(i) ? S.sel.delete(i) : (S.sel.size < CONFIG.keep && S.sel.add(i)); drawDraft(); }
@@ -114,7 +134,7 @@ app.addEventListener('click', e => {
   }
   else if (a === 'begin') { S.hand = [...S.sel].sort((x, y) => x - y).map(k => S.offer[k]); nextRound(); }
   else if (a === 'rx') prescribe();
-  else if (a === 'next') S.lost ? end(false) : S.round === CONFIG.rounds ? end(true) : nextRound();
+  else if (a === 'next') S.round === CONFIG.rounds ? end(false) : nextRound();
 });
 menu();
 })();
