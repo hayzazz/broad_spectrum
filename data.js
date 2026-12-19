@@ -3,6 +3,7 @@
    Edit freely; game.js and index.html don't need to change.
 
    CONFIG  : rounds / draft sizes
+   RANKS   : end-of-game titles by points (0 = no efficacy, 1 = effective, 2 = ideal route)
    DRUGS   : antibiotic cards. One card = one drug + one route.
              {id, name, route:'IV'|'PO', color, broad?, art?}
              broad:true = at least 2 are guaranteed in the opening offer.
@@ -10,13 +11,23 @@
    BUGS    : bacteria. {id, name, tier(1-5 = round), site, flags[], color,
              shape:'coccus'|'rod'|'cluster'|'chain'|'diplo', note?, art?, works:{}}
              works maps a DRUG id to:
-               I = effective AND ideal route  (pass + bonus card)
-               K = effective, route not ideal (pass)
-               (not listed) = no in-vitro efficacy / resistant (lose)
+               I = effective AND ideal route  (2 points + bonus card)
+               K = effective, route not ideal (1 point)
+               (not listed) = no efficacy / resistant (0 points, game continues)
    ============================================================ */
 const I = 'ideal', K = 'ok';
 
 const CONFIG = { rounds: 5, offered: 10, keep: 7, minBroadInOffer: 2 };
+
+/* Ranks by total points (10 is the maximum: 5 rounds x 2). Edit titles or thresholds here. */
+const RANKS = [
+  { min: 0,  title: 'Medical student' },
+  { min: 2,  title: 'Intern' },
+  { min: 4,  title: 'Medical registrar' },
+  { min: 6,  title: 'Infectious diseases registrar' },
+  { min: 8,  title: 'Infectious diseases specialist' },
+  { min: 10, title: 'Health district antimicrobial stewardship lead' },
+];
 
 const DRUGS = [
   { id:'pip-tazo-iv',   name:'Piperacillin-tazobactam', route:'IV', color:'#f08a24', broad:true },
